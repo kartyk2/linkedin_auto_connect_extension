@@ -1,0 +1,982 @@
+// ============================================
+// FILE: manifest.json
+// ============================================
+{
+  "manifest_version": 3,
+  "name": "LinkedIn Auto Connect",
+  "version": "1.0.0",
+  "description": "Automatically send connection requests to senior engineers on LinkedIn",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.linkedin.com/company/*/people/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
+
+// ============================================
+// FILE: popup.html
+// ============================================
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      width: 400px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      padding: 16px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    }
+    .container {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+    h1 {
+      font-size: 20px;
+      color: #1a1a1a;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status {
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .status.inactive {
+      background: #f3f4f6;
+      color: #6b7280;
+    }
+    .status.active {
+      background: #dcfce7;
+      color: #166534;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .stat {
+      background: #f9fafb;
+      padding: 12px;
+      border-radius: 8px;
+      text-align: center;
+    }
+    .stat-value {
+      font-size: 24px;
+      font-weight: bold;
+      color: #667eea;
+    }
+    .stat-label {
+      font-size: 11px;
+      color: #6b7280;
+      margin-top: 4px;
+    }
+    .section {
+      margin-bottom: 20px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 10px;
+    }
+    .filter-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .filter-btn {
+      padding: 10px;
+      border: 2px solid #e5e7eb;
+      border-radius: 8px;
+      background: white;
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 0.2s;
+      text-align: left;
+    }
+    .filter-btn:hover {
+      border-color: #667eea;
+    }
+    .filter-btn.active {
+      background: #667eea;
+      color: white;
+      border-color: #667eea;
+    }
+    .input-group {
+      margin-bottom: 12px;
+    }
+    .input-label {
+      font-size: 12px;
+      color: #6b7280;
+      margin-bottom: 6px;
+      display: block;
+    }
+    input[type="number"], textarea {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 60px;
+      font-family: inherit;
+    }
+    .checkbox-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .checkbox-group input {
+      width: auto;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 8px;
+    }
+    .btn-primary {
+      background: #667eea;
+      color: white;
+    }
+    .btn-primary:hover {
+      background: #5568d3;
+    }
+    .btn-danger {
+      background: #ef4444;
+      color: white;
+    }
+    .btn-danger:hover {
+      background: #dc2626;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .log {
+      background: #f9fafb;
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 120px;
+      overflow-y: auto;
+      font-size: 11px;
+      color: #6b7280;
+    }
+    .log-entry {
+      margin-bottom: 4px;
+    }
+    .log-entry:last-child {
+      margin-bottom: 0;
+    }
+    .warning {
+      background: #fef3c7;
+      border-left: 3px solid #f59e0b;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      color: #92400e;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>
+      <span>🤝</span> LinkedIn Auto-Connect
+    </h1>
+    
+    <div id="statusBar" class="status inactive">
+      ⏸️ Inactive - Navigate to a company's People page
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-value" id="sentCount">0</div>
+        <div class="stat-label">Sent</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="skippedCount">0</div>
+        <div class="stat-label">Skipped</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="totalCount">0</div>
+        <div class="stat-label">Total</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Target Roles</div>
+      <div class="filter-grid">
+        <button class="filter-btn active" data-role="senior">Senior Engineer</button>
+        <button class="filter-btn active" data-role="principal">Principal Engineer</button>
+        <button class="filter-btn active" data-role="techlead">Tech Lead</button>
+        <button class="filter-btn active" data-role="staff">Staff Engineer</button>
+        <button class="filter-btn active" data-role="architect">Architect</button>
+        <button class="filter-btn active" data-role="manager">Engineering Manager</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="input-group">
+        <label class="input-label">Delay (ms) - Recommended 3000+</label>
+        <input type="number" id="delayInput" value="3000" min="2000" step="500">
+      </div>
+      
+      <div class="input-group">
+        <label class="input-label">Max Connections</label>
+        <input type="number" id="maxInput" value="50" min="1" max="100">
+      </div>
+
+      <div class="checkbox-group">
+        <input type="checkbox" id="customMessageCheck" checked>
+        <label class="input-label" style="margin:0">Send Custom Message</label>
+      </div>
+
+      <div id="messageBox">
+        <textarea id="messageTemplate" placeholder="Hi {name}, I'd love to connect...">Hi {name}, I noticed you work at {company}. I'd love to connect and learn more about your experience in engineering.</textarea>
+      </div>
+    </div>
+
+    <button id="startBtn" class="btn btn-primary">▶️ Start Auto-Connect</button>
+    <button id="stopBtn" class="btn btn-danger" style="display:none">⏸️ Stop</button>
+
+    <div class="section">
+      <div class="section-title">Activity Log</div>
+      <div class="log" id="logContainer">
+        <div class="log-entry">Ready to start...</div>
+      </div>
+    </div>
+
+    <div class="warning">
+      ⚠️ Use responsibly. LinkedIn may limit your account if you send too many requests.
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
+
+// ============================================
+// FILE: popup.js
+// ============================================
+let settings = {
+  targetRoles: {
+    senior: true,
+    principal: true,
+    techlead: true,
+    staff: true,
+    architect: true,
+    manager: true
+  },
+  delay: 3000,
+  maxConnections: 50,
+  customMessage: true,
+  messageTemplate: "Hi {name}, I noticed you work at {company}. I'd love to connect and learn more about your experience in engineering."
+};
+
+// Load saved settings
+chrome.storage.sync.get(['settings', 'stats'], (data) => {
+  if (data.settings) {
+    settings = { ...settings, ...data.settings };
+    updateUI();
+  }
+  if (data.stats) {
+    updateStats(data.stats);
+  }
+});
+
+// Filter button handlers
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const role = btn.dataset.role;
+    settings.targetRoles[role] = !settings.targetRoles[role];
+    btn.classList.toggle('active');
+    saveSettings();
+  });
+});
+
+// Input handlers
+document.getElementById('delayInput').addEventListener('change', (e) => {
+  settings.delay = parseInt(e.target.value);
+  saveSettings();
+});
+
+document.getElementById('maxInput').addEventListener('change', (e) => {
+  settings.maxConnections = parseInt(e.target.value);
+  saveSettings();
+});
+
+document.getElementById('customMessageCheck').addEventListener('change', (e) => {
+  settings.customMessage = e.target.checked;
+  document.getElementById('messageBox').style.display = e.target.checked ? 'block' : 'none';
+  saveSettings();
+});
+
+document.getElementById('messageTemplate').addEventListener('input', (e) => {
+  settings.messageTemplate = e.target.value;
+  saveSettings();
+});
+
+// Start button
+document.getElementById('startBtn').addEventListener('click', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  
+  if (!tab.url.includes('linkedin.com/company/') || !tab.url.includes('/people/')) {
+    addLog('❌ Please navigate to a company\'s People page first');
+    alert('Please navigate to a LinkedIn company\'s People page first!\n\nExample: linkedin.com/company/groww/people/');
+    return;
+  }
+
+  // Update UI immediately
+  document.getElementById('startBtn').style.display = 'none';
+  document.getElementById('stopBtn').style.display = 'block';
+  document.getElementById('statusBar').className = 'status active';
+  document.getElementById('statusBar').textContent = '▶️ Running...';
+  addLog('✅ Starting auto-connect...');
+
+  // Send message to content script
+  chrome.tabs.sendMessage(tab.id, { action: 'start', settings }, (response) => {
+    if (chrome.runtime.lastError) {
+      console.error('Error:', chrome.runtime.lastError);
+      addLog('❌ Error: Please refresh the LinkedIn page and try again');
+      // Reset UI
+      document.getElementById('startBtn').style.display = 'block';
+      document.getElementById('stopBtn').style.display = 'none';
+      document.getElementById('statusBar').className = 'status inactive';
+      document.getElementById('statusBar').textContent = '⏸️ Error - Refresh page';
+      return;
+    }
+    if (response && response.success) {
+      addLog('✅ Auto-connect started successfully');
+    }
+  });
+});
+
+// Stop button
+document.getElementById('stopBtn').addEventListener('click', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  
+  // Update UI immediately
+  document.getElementById('startBtn').style.display = 'block';
+  document.getElementById('stopBtn').style.display = 'none';
+  document.getElementById('statusBar').className = 'status inactive';
+  document.getElementById('statusBar').textContent = '⏸️ Stopped';
+  addLog('⏸️ Stopping auto-connect...');
+  
+  chrome.tabs.sendMessage(tab.id, { action: 'stop' }, (response) => {
+    if (chrome.runtime.lastError) {
+      console.error('Stop error:', chrome.runtime.lastError);
+    }
+    addLog('✅ Auto-connect stopped');
+  });
+});
+
+function saveSettings() {
+  chrome.storage.sync.set({ settings });
+}
+
+function updateUI() {
+  document.getElementById('delayInput').value = settings.delay;
+  document.getElementById('maxInput').value = settings.maxConnections;
+  document.getElementById('customMessageCheck').checked = settings.customMessage;
+  document.getElementById('messageTemplate').value = settings.messageTemplate;
+  document.getElementById('messageBox').style.display = settings.customMessage ? 'block' : 'none';
+  
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    const role = btn.dataset.role;
+    if (settings.targetRoles[role]) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+}
+
+function updateStats(stats) {
+  document.getElementById('sentCount').textContent = stats.sent || 0;
+  document.getElementById('skippedCount').textContent = stats.skipped || 0;
+  document.getElementById('totalCount').textContent = stats.total || 0;
+}
+
+function addLog(message) {
+  const logContainer = document.getElementById('logContainer');
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.textContent = `${new Date().toLocaleTimeString()} - ${message}`;
+  logContainer.appendChild(entry);
+  logContainer.scrollTop = logContainer.scrollHeight;
+}
+
+// Listen for updates from content script
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.action === 'updateStats') {
+    updateStats(message.stats);
+  } else if (message.action === 'log') {
+    addLog(message.message);
+  }
+});
+
+// ============================================
+// FILE: content.js
+// ============================================
+let isRunning = false;
+let settings = {};
+let stats = { sent: 0, skipped: 0, total: 0 };
+let processedProfiles = new Set();
+let autoConnectInterval = null;
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'start') {
+    if (isRunning) {
+      log('⚠️ Already running!');
+      sendResponse({ success: false, message: 'Already running' });
+      return true;
+    }
+    
+    isRunning = true;
+    settings = message.settings;
+    stats = { sent: 0, skipped: 0, total: 0 };
+    processedProfiles.clear();
+    
+    log('✅ Received start command');
+    startAutoConnect();
+    sendResponse({ success: true });
+    
+  } else if (message.action === 'stop') {
+    isRunning = false;
+    if (autoConnectInterval) {
+      clearInterval(autoConnectInterval);
+      autoConnectInterval = null;
+    }
+    log('✅ Received stop command');
+    sendResponse({ success: true });
+  }
+  return true;
+});
+
+async function startAutoConnect() {
+  log('🚀 Starting auto-connect process...');
+  let noProfilesCount = 0;
+  let lastProfileCount = 0;
+  
+  while (isRunning && stats.sent < settings.maxConnections) {
+    // Check if still running at the start of each iteration
+    if (!isRunning) {
+      log('🛑 Stopped by user');
+      break;
+    }
+    
+    const profiles = findProfiles();
+    
+    if (profiles.length === 0) {
+      noProfilesCount++;
+      log(`⚠️ No new profiles found (attempt ${noProfilesCount}/3)`);
+      
+      if (noProfilesCount >= 2) {
+        // Try to click "Show more results" button before giving up
+        log('🔍 Looking for "Show more results" button...');
+        const showMoreClicked = await clickShowMoreButton();
+        
+        if (showMoreClicked) {
+          log('✅ Clicked "Show more results" - loading next page...');
+          await sleep(4000); // Wait longer for new profiles to load
+          noProfilesCount = 0;
+          continue;
+        } else {
+          log('❌ No "Show more" button found');
+        }
+      }
+      
+      // Try scrolling
+      window.scrollTo(0, document.body.scrollHeight);
+      await sleep(2000);
+      
+      // If we've tried 3 times with no profiles and no button, stop
+      if (noProfilesCount >= 3) {
+        log('🛑 No more profiles available. Stopping...');
+        isRunning = false;
+        break;
+      }
+      continue;
+    }
+
+    // Reset counter when profiles are found
+    if (profiles.length > 0) {
+      noProfilesCount = 0;
+      log(`📋 Processing ${profiles.length} profiles...`);
+    }
+
+    for (const profile of profiles) {
+      // Check if still running before each profile
+      if (!isRunning || stats.sent >= settings.maxConnections) {
+        log('🛑 Stopping - limit reached or stopped by user');
+        break;
+      }
+      
+      await processProfile(profile);
+      await sleep(settings.delay);
+    }
+
+    // After processing all current profiles, scroll down
+    window.scrollTo(0, document.body.scrollHeight);
+    await sleep(2000);
+  }
+
+  if (stats.sent >= settings.maxConnections) {
+    log(`✅ Reached maximum connections (${settings.maxConnections})`);
+  }
+  
+  isRunning = false;
+  log('🏁 Auto-connect process finished');
+}
+
+async function clickShowMoreButton() {
+  // Try multiple selectors for the "Show more results" button
+  const buttonSelectors = [
+    'button.scaffold-finite-scroll__load-button',
+    'button[aria-label*="Show more"]',
+    'button[aria-label*="show more"]',
+    'button.artdeco-button--secondary'
+  ];
+  
+  // Also try finding by text content
+  const allButtons = Array.from(document.querySelectorAll('button'));
+  const showMoreBtn = allButtons.find(btn => {
+    const text = btn.textContent.trim().toLowerCase();
+    return text.includes('show more') || 
+           text.includes('load more') ||
+           text.includes('see more');
+  });
+  
+  if (showMoreBtn) {
+    // Check if button is visible and not disabled
+    const isVisible = showMoreBtn.offsetParent !== null;
+    const isDisabled = showMoreBtn.disabled || showMoreBtn.getAttribute('aria-disabled') === 'true';
+    
+    if (isVisible && !isDisabled) {
+      log(`🔘 Found and clicking: "${showMoreBtn.textContent.trim()}"`);
+      showMoreBtn.click();
+      return true;
+    } else {
+      log(`⚠️ Button found but ${!isVisible ? 'not visible' : 'disabled'}`);
+    }
+  }
+  
+  // Try each selector as fallback
+  for (const selector of buttonSelectors) {
+    try {
+      const btn = document.querySelector(selector);
+      if (btn && btn.offsetParent !== null && !btn.disabled) {
+        log(`🔘 Clicking button: ${selector}`);
+        btn.click();
+        return true;
+      }
+    } catch (e) {
+      continue;
+    }
+  }
+  
+  return false;
+}
+
+function findProfiles() {
+  const profiles = [];
+  
+  // Try multiple selectors as LinkedIn's structure varies
+  const selectors = [
+    '.org-people-profile-card',
+    '.scaffold-finite-scroll__content > div',
+    '[data-view-name="org-people-profile-card"]',
+    'li.org-people-profile-card__profile-item'
+  ];
+  
+  let containers = [];
+  for (const selector of selectors) {
+    containers = document.querySelectorAll(selector);
+    if (containers.length > 0) {
+      log(`📋 Found ${containers.length} profiles using selector: ${selector}`);
+      break;
+    }
+  }
+  
+  if (containers.length === 0) {
+    // Try finding any list items with Connect buttons
+    const allButtons = document.querySelectorAll('button');
+    const connectButtons = Array.from(allButtons).filter(btn => 
+      btn.textContent.includes('Connect') || 
+      btn.getAttribute('aria-label')?.includes('Invite')
+    );
+    
+    log(`🔍 Found ${connectButtons.length} Connect buttons via fallback`);
+    
+    connectButtons.forEach(btn => {
+      const container = btn.closest('li') || btn.closest('div[class*="profile"]');
+      if (!container) return;
+      
+      const profileId = container.querySelector('a')?.href || Math.random().toString();
+      if (processedProfiles.has(profileId)) return;
+      
+      // Try multiple name selectors
+      const nameElement = container.querySelector('.org-people-profile-card__profile-title') ||
+                         container.querySelector('[class*="profile-card__title"]') ||
+                         container.querySelector('a[href*="/in/"]');
+      
+      // Try multiple title selectors
+      const titleElement = container.querySelector('.lt-line-clamp--single-line') ||
+                          container.querySelector('[class*="headline"]') ||
+                          container.querySelector('.artdeco-entity-lockup__subtitle');
+      
+      if (!nameElement || !titleElement) return;
+      
+      const name = nameElement.textContent.trim();
+      const title = titleElement.textContent.trim().toLowerCase();
+      
+      profiles.push({
+        id: profileId,
+        name,
+        title,
+        connectBtn: btn,
+        container
+      });
+    });
+    
+    return profiles;
+  }
+  
+  containers.forEach(container => {
+    const profileId = container.getAttribute('data-control-id') || 
+                     container.querySelector('a[href*="/in/"]')?.href || 
+                     Math.random().toString();
+    
+    if (processedProfiles.has(profileId)) return;
+    
+    // Try multiple name selectors
+    const nameElement = container.querySelector('.org-people-profile-card__profile-title') ||
+                       container.querySelector('[class*="profile-title"]') ||
+                       container.querySelector('a[href*="/in/"]') ||
+                       container.querySelector('[class*="entity-lockup__title"]');
+    
+    // Try multiple title selectors
+    const titleElement = container.querySelector('.lt-line-clamp--single-line') ||
+                        container.querySelector('[class*="headline"]') ||
+                        container.querySelector('.artdeco-entity-lockup__subtitle') ||
+                        container.querySelector('[class*="secondary-subtitle"]');
+    
+    // Try multiple connect button selectors
+    const connectBtn = container.querySelector('button[aria-label^="Invite"]') ||
+                      container.querySelector('button[aria-label*="Connect"]') ||
+                      Array.from(container.querySelectorAll('button')).find(btn => 
+                        btn.textContent.trim() === 'Connect'
+                      );
+    
+    if (!nameElement || !titleElement || !connectBtn) {
+      log(`⚠️ Missing elements - Name: ${!!nameElement}, Title: ${!!titleElement}, Button: ${!!connectBtn}`);
+      return;
+    }
+    
+    const name = nameElement.textContent.trim();
+    const title = titleElement.textContent.trim().toLowerCase();
+    
+    profiles.push({
+      id: profileId,
+      name,
+      title,
+      connectBtn,
+      container
+    });
+  });
+  
+  return profiles;
+}
+
+async function processProfile(profile) {
+  processedProfiles.add(profile.id);
+  stats.total++;
+
+  log(`🔍 Checking: ${profile.name} - "${profile.title}"`);
+
+  const shouldConnect = checkTitle(profile.title);
+  
+  if (!shouldConnect) {
+    stats.skipped++;
+    log(`⏭️ Skipped: ${profile.name} (Title: ${profile.title.substring(0, 50)})`);
+    updateStats();
+    return;
+  }
+
+  log(`✅ Matched: ${profile.name} - Sending connection...`);
+
+  try {
+    // Click connect button
+    profile.connectBtn.click();
+    log(`🖱️ Clicked Connect button for ${profile.name}`);
+    await sleep(1500);
+
+    // Check if modal appeared
+    const modalPresent = document.querySelector('[role="dialog"]') || 
+                        document.querySelector('.artdeco-modal');
+    
+    if (!modalPresent) {
+      log(`⚠️ No modal appeared for ${profile.name}`);
+      stats.skipped++;
+      updateStats();
+      return;
+    }
+
+    if (settings.customMessage) {
+      log(`📝 Adding custom message for ${profile.name}`);
+      const addNoteBtn = document.querySelector('button[aria-label="Add a note"]');
+      
+      if (addNoteBtn) {
+        addNoteBtn.click();
+        await sleep(800);
+
+        const textarea = document.querySelector('textarea[name="message"]');
+        if (textarea) {
+          const company = extractCompany();
+          const message = settings.messageTemplate
+            .replace('{name}', profile.name.split(' ')[0])
+            .replace('{company}', company);
+          
+          textarea.value = message;
+          textarea.dispatchEvent(new Event('input', { bubbles: true }));
+          await sleep(800);
+
+          const sendBtn = document.querySelector('button[aria-label="Send invitation"]') ||
+                         document.querySelector('button[aria-label="Send now"]');
+          if (sendBtn && !sendBtn.disabled) {
+            sendBtn.click();
+            stats.sent++;
+            log(`✅ Sent connection with note to: ${profile.name}`);
+          } else {
+            log(`⚠️ Send button not found or disabled for ${profile.name}`);
+            stats.skipped++;
+          }
+        } else {
+          log(`⚠️ Message textarea not found for ${profile.name}`);
+          stats.skipped++;
+        }
+      } else {
+        log(`⚠️ Add note button not found for ${profile.name}`);
+        stats.skipped++;
+      }
+    } else {
+      // Send without note
+      const sendBtn = document.querySelector('button[aria-label="Send without a note"]') ||
+                     document.querySelector('button[aria-label="Send now"]') ||
+                     document.querySelector('button[aria-label="Send invitation"]');
+      
+      if (sendBtn && !sendBtn.disabled) {
+        sendBtn.click();
+        stats.sent++;
+        log(`✅ Sent connection to: ${profile.name}`);
+      } else {
+        log(`⚠️ Send button not found or disabled for ${profile.name}`);
+        stats.skipped++;
+      }
+    }
+
+    // Close modal
+    await sleep(800);
+    const closeBtn = document.querySelector('button[aria-label="Dismiss"]') ||
+                    document.querySelector('button[data-test-modal-close-btn]') ||
+                    document.querySelector('.artdeco-modal__dismiss');
+    
+    if (closeBtn) {
+      closeBtn.click();
+      log(`🔒 Closed modal for ${profile.name}`);
+    } else {
+      log(`⚠️ Close button not found, pressing Escape`);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27 }));
+    }
+
+  } catch (error) {
+    stats.skipped++;
+    log(`❌ Error processing ${profile.name}: ${error.message}`);
+    
+    // Try to close any open modal
+    const closeBtn = document.querySelector('button[aria-label="Dismiss"]');
+    if (closeBtn) closeBtn.click();
+  }
+
+  updateStats();
+  saveStats();
+  log(`📊 Stats - Sent: ${stats.sent}, Skipped: ${stats.skipped}, Total: ${stats.total}`);
+}
+
+function checkTitle(title) {
+  // Only check first 35 characters for better accuracy
+  const titleStart = title.substring(0, 35).toLowerCase();
+  
+  // Skip entry-level roles - check for SDE/Software Engineer without level indicators
+  if (titleStart.match(/\bsde\b/) && !titleStart.match(/sde[-\s]?(2|3|4|ii|iii|iv)/i)) {
+    return false; // Skip plain "SDE" without level
+  }
+  
+  // Skip "Software Engineer" or "Software Developer" without senior indicators
+  if (titleStart.match(/software (engineer|developer)/i) && 
+      !titleStart.match(/senior|sr\.|staff|principal|lead|ii|iii|iv|2|3|4/i)) {
+    return false;
+  }
+
+  // Skip obvious non-tech roles (but keep HR/Talent)
+  const nonTechPatterns = [
+    /\b(sales|business development)\b/i,
+    /\bproduct (manager|owner)\b/i,
+    /\b(designer|ux|ui)\b/i,
+    /\bcustomer (success|support)\b/i,
+    /\b(marketing|content)\b/i,
+    /\b(finance|financial|account)\b/i,
+    /\b(operations|ops)\b/i,
+    /\b(analyst|data analyst)\b/i,
+    /\bintern\b/i,
+    /\btrainee\b/i,
+    /\bstudent\b/i
+  ];
+
+  for (const pattern of nonTechPatterns) {
+    if (titleStart.match(pattern)) {
+      return false;
+    }
+  }
+
+  // Match senior engineering roles using regex
+  const seniorPatterns = [
+    /\bsenior\b/i,
+    /\bsr\.?\s/i,
+    /\bprincipal\b/i,
+    /\bstaff\b/i,
+    /\blead\b/i,
+    /\barchitect\b/i,
+    /\bmanager\b/i,
+    /\bdirector\b/i,
+    /\bfounder\b/i,
+    /\bcto\b/i,
+    /\bvp\b/i,
+    /\bhead of\b/i,
+    /\bsde[-\s]?(2|3|4)\b/i,
+    /\bsde[-\s]?(ii|iii|iv)\b/i,
+    /\b(ii|iii|iv)\b/i  // Roman numerals
+  ];
+
+  for (const pattern of seniorPatterns) {
+    if (titleStart.match(pattern)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function extractCompany() {
+  const h1 = document.querySelector('h1');
+  return h1 ? h1.textContent.trim() : 'your company';
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function log(message) {
+  console.log(message);
+  chrome.runtime.sendMessage({ action: 'log', message });
+}
+
+function updateStats() {
+  chrome.runtime.sendMessage({ action: 'updateStats', stats });
+}
+
+function saveStats() {
+  chrome.storage.sync.set({ stats });
+}
+
+// ============================================
+// FILE: background.js
+// ============================================
+chrome.runtime.onInstalled.addListener(() => {
+  console.log('LinkedIn Auto-Connect extension installed');
+});
+
+// Listen for messages from content script or popup
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'log') {
+    console.log(message.message);
+  }
+  return true;
+});
+
+// ============================================
+// INSTALLATION INSTRUCTIONS
+// ============================================
+/*
+1. Create a new folder: linkedin-auto-connect
+2. Create these files in the folder:
+   - manifest.json
+   - popup.html
+   - popup.js
+   - content.js
+   - background.js
+3. Create an icons folder and add icon16.png, icon48.png, icon128.png
+   (Use any square images or create simple ones)
+4. Open Chrome and go to: chrome://extensions/
+5. Enable "Developer mode" (top right)
+6. Click "Load unpacked"
+7. Select your linkedin-auto-connect folder
+8. Navigate to: https://www.linkedin.com/company/{company-name}/people/
+9. Click the extension icon and configure settings
+10. Click "Start Auto-Connect"
+
+IMPORTANT NOTES:
+- Only works on LinkedIn company people pages
+- Respects the delay settings to avoid rate limiting
+- LinkedIn may still limit you if you send too many requests
+- Test with small numbers first (5-10 connections)
+- Use at your own risk - LinkedIn's ToS may prohibit automation
+*/
